@@ -1,8 +1,10 @@
 # Lullock — the bedtime puzzle that dims you to sleep
 
-u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95 — Lullock: the bedtime puzzle that dims you to sleep
-u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95 — $2 winner-takes-all, escrowed, entries close 2026-11-30 15:00 UTC
-u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95 — make.fun — https://make.fun
+[![Lullock on make.fun](https://make.fun/badge/u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95.svg)](https://make.fun/bounty/u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95)
+![Lullock rank](https://make.fun/badge/u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95/ifulchina-ops/lullock/rank.svg)
+![Lullock reward](https://make.fun/badge/u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95/ifulchina-ops/lullock/reward.svg)
+
+Built for the [Lullock bounty on make.fun](https://make.fun/bounty/u-nimble-walrus-28-9890-lullock-the-bedtime-puzzle-3298bf95) — $2 winner-takes-all, escrowed, entries close 2026-11-30 15:00 UTC.
 
 Lullock is an original, playable web app for desktop Chrome: one slow
 rotating puzzle that gradually dims and quiets, then ends on a short
