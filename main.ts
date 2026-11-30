@@ -6,17 +6,36 @@
 // screenshots/ from beside this file to /output and writes
 // /output/dossier.json with the vendored make.fun library.
 //
+// Before copying anything it checks shots.json: every screenshot the game
+// claims to have must actually exist on disk, so a hand-in can never go out
+// with a stale or missing render. Re-render first (serve.ts ?shot=...),
+// then run this.
+//
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// Every screenshot shots.json promises must exist before the hand-in runs.
+const shots = JSON.parse(readFileSync(join(here, 'shots.json'), 'utf8'));
+if (!Array.isArray(shots) || shots.some((shot) => typeof shot?.name !== 'string')) {
+  console.error('main.ts: shots.json must be a list of { name } entries');
+  process.exit(1);
+}
+const missing = shots
+  .map((shot) => shot.name)
+  .filter((name) => !existsSync(join(here, 'screenshots', name)));
+if (missing.length > 0) {
+  console.error(`main.ts: missing screenshots: ${missing.join(', ')} — re-render before handing in`);
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -47,3 +66,5 @@ try {
     throw err;
   }
 }
+
+console.log(`Lullock handed in: game/ + ${shots.length} screenshots, dossier written.`);

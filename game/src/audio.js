@@ -2,6 +2,11 @@
 // gentle chime each time a sleep star settles. Everything is synthesized with
 // the Web Audio API — no sound files, no network. Sound starts only after
 // the player's first gesture, so the page never startles anyone.
+//
+// Two things changed from the first version. The chime is now two notes —
+// the star's root and a fifth above it, a breath apart — instead of one flat
+// note. And the pad's low-pass cutoff follows the dim: as the room darkens
+// the hum gets woollier, the way a real room sounds with the lights low.
 
 import { CONFIG } from './config.js';
 
@@ -10,14 +15,20 @@ import { CONFIG } from './config.js';
 const PAD_FREQUENCIES = [110.0, 164.81, 220.0];
 const PAD_GAINS = [0.05, 0.035, 0.012];
 
+// One root note per settled star, falling gently as the room dims.
+const CHIME_ROOTS = [523.25, 493.88, 440.0];
+
 export class LullockAudio {
   constructor() {
     this.context = null;
     this.master = null;
     this.padGain = null;
+    this.filter = null;
     this.started = false;
     this.targetVolume = CONFIG.volumeLevels[0];
     this.currentVolume = CONFIG.volumeLevels[0];
+    this.targetCutoff = CONFIG.filterCutoffBright;
+    this.currentCutoff = CONFIG.filterCutoffBright;
   }
 
   // Called on the first pointer or key gesture. Safe to call repeatedly.
@@ -33,8 +44,9 @@ export class LullockAudio {
 
       const filter = this.context.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 620;
+      filter.frequency.value = this.currentCutoff;
       filter.connect(this.master);
+      this.filter = filter;
 
       this.padGain = this.context.createGain();
       this.padGain.gain.value = 1.0;
@@ -66,25 +78,41 @@ export class LullockAudio {
     } catch {
       // No audio on this machine: the game plays silently, which is fine.
       this.context = null;
+      this.filter = null;
     }
   }
 
-  // The session's quieting: set the level the hum glides toward.
+  // The session's quieting: set the level the hum glides toward, and the
+  // filter cutoff that goes with it — dimmer room, woollier hum.
   setVolumeLevel(level) {
     this.targetVolume = level;
+    const span = 1 - CONFIG.volumeLevels[CONFIG.volumeLevels.length - 1];
+    const dim = span > 0 ? (1 - level) / span : 0;
+    const clamped = Math.min(1, Math.max(0, dim));
+    this.targetCutoff =
+      CONFIG.filterCutoffBright +
+      (CONFIG.filterCutoffDim - CONFIG.filterCutoffBright) * clamped;
   }
 
-  // One soft chime when a star settles: a high sine struck once, decaying
-  // over three seconds, quieter with each star as the room dims.
+  // One soft chime when a star settles: the star's root note, then a fifth
+  // above it a breath later, each decaying over three seconds and quieter
+  // with each star as the room dims.
   chime(settledCount) {
     if (!this.context || !this.master) return;
+    const index = Math.max(0, Math.min(settledCount - 1, CHIME_ROOTS.length - 1));
+    const root = CHIME_ROOTS[index];
+    this.note(root, 0, 0.12 / settledCount);
+    this.note(root * 1.5, 0.18, 0.07 / settledCount);
+  }
+
+  // A single struck sine: fades in over 0.4s, decays over three seconds.
+  note(frequency, delay, peak) {
     try {
-      const now = this.context.currentTime;
+      const now = this.context.currentTime + delay;
       const voice = this.context.createOscillator();
       voice.type = 'sine';
-      voice.frequency.value = settledCount === 1 ? 523.25 : settledCount === 2 ? 493.88 : 440.0;
+      voice.frequency.value = frequency;
       const gain = this.context.createGain();
-      const peak = 0.12 / settledCount;
       gain.gain.setValueAtTime(0.0, now);
       gain.gain.linearRampToValueAtTime(peak, now + 0.4);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
@@ -97,11 +125,16 @@ export class LullockAudio {
     }
   }
 
-  // Called every frame: glide the hum's volume toward its target level.
+  // Called every frame: glide the hum's volume and its filter cutoff toward
+  // their target levels.
   update(dt) {
     if (!this.context || !this.master) return;
     const step = 1 - Math.exp(-CONFIG.dimEase * dt);
     this.currentVolume += (this.targetVolume - this.currentVolume) * step;
     this.master.gain.setTargetAtTime(0.5 * this.currentVolume, this.context.currentTime, 0.4);
+    if (this.filter) {
+      this.currentCutoff += (this.targetCutoff - this.currentCutoff) * step;
+      this.filter.frequency.setTargetAtTime(this.currentCutoff, this.context.currentTime, 0.4);
+    }
   }
 }

@@ -6,6 +6,11 @@
 // settle, and "breath", once the moon is whole. The URL can pose the game
 // for screenshots: ?shot=start shows the bright opening, ?shot=play a
 // dimmed middle, ?shot=end the breathing cue.
+//
+// Pressing R starts the session over from the bright opening, so the game
+// can be replayed without reloading. After goodnight the moon drifts on its
+// own, barely moving, instead of freezing. Players who asked for reduced
+// motion get still twinkles and pulses instead of breathing ones.
 
 import { CONFIG } from './config.js';
 import { LullockAudio } from './audio.js';
@@ -22,6 +27,7 @@ const puzzle = new MoonPuzzle();
 const dimmer = new Dimmer();
 const breath = new BreathingCue();
 const renderer = new Renderer(canvas);
+renderer.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const session = { puzzle, dimmer, breath };
 
@@ -40,6 +46,16 @@ puzzle.onSettle = (settledCount) => {
 
 function announce(message) {
   status.textContent = message;
+}
+
+// Back to the bright opening: the moon, the stars, the dim, and the breath
+// all reset, and the hum returns to its opening level.
+function restart() {
+  puzzle.reset();
+  dimmer.reset();
+  breath.reset();
+  audio.setVolumeLevel(CONFIG.volumeLevels[0]);
+  announce('Lullock. Turn the moon slowly until its crescent rests on each sleep star.');
 }
 
 // ---- input: drag, arrow keys, and the wheel all turn the moon slowly ----
@@ -88,6 +104,11 @@ canvas.addEventListener('wheel', (event) => {
 }, { passive: false });
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'r' || event.key === 'R') {
+    // Holding R restarts once, not once per repeat event.
+    if (!event.repeat) restart();
+    return;
+  }
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     audio.ensureStarted();
@@ -150,6 +171,9 @@ function frame(now) {
   dimmer.update(dt);
   audio.update(dt);
   breath.update(dt);
+  // Once the last breath is done, the moon drifts on its own, barely moving,
+  // so the goodnight screen stays alive instead of freezing.
+  if (breath.done && !puzzle.idle) puzzle.idle = true;
 
   renderer.draw(session, now / 1000);
   requestAnimationFrame(frame);

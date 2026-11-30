@@ -4,6 +4,12 @@
 // settles into the moon, the room dims a step, and the next star waits.
 // There is no score, no timer, no fail state: a star never punishes a miss,
 // and turning the wrong way simply turns back.
+//
+// Two things make the settle feel good instead of fiddly. First, a magnet:
+// once the player lets go near a waiting star, the moon is gently drawn the
+// last little way in, so a near miss still lands. Second, a gather: the
+// settled star travels from the ring into the moon over just under a second,
+// with a soft ring pulse, instead of teleporting.
 
 import { CONFIG } from './config.js';
 
@@ -31,6 +37,12 @@ export class MoonPuzzle {
     this.nearestStar = 0;
     // Set by the settle callback so the session can dim and chime.
     this.onSettle = null;
+    // A star mid-gather: { index, t } with t running 0 to 1.
+    this.gather = null;
+    // 1 just after a settle, decaying to 0: drives the ring pulse.
+    this.settlePulse = 0;
+    // True once the session is done: the moon drifts on its own.
+    this.idle = false;
   }
 
   get complete() {
@@ -43,6 +55,15 @@ export class MoonPuzzle {
       if (!this.settled[i]) return this.starAngles[i];
     }
     return null;
+  }
+
+  // Which way the nearest waiting star lies: -1 anticlockwise, 1 clockwise,
+  // 0 when there is none or the crescent already rests on it.
+  directionToNearest() {
+    if (this.complete) return 0;
+    const diff = wrapAngle(this.starAngles[this.nearestStar] - this.angle);
+    if (Math.abs(diff) < CONFIG.settleTolerance) return 0;
+    return diff > 0 ? 1 : -1;
   }
 
   // A drag moves the moon sideways; the turn is capped so it stays slow.
@@ -83,14 +104,33 @@ export class MoonPuzzle {
         this.settledCount++;
         // Ease the crescent exactly onto the star so the gather looks calm.
         this.targetAngle = this.starAngles[i];
+        this.gather = { index: i, t: 0 };
+        this.settlePulse = 1;
         if (this.onSettle) this.onSettle(this.settledCount);
         return;
       }
     }
   }
 
+  // Back to the bright opening: the moon, the stars, and the drift all reset.
+  reset() {
+    this.angle = -Math.PI / 2;
+    this.targetAngle = this.angle;
+    this.settled = this.starAngles.map(() => false);
+    this.settledCount = 0;
+    this.dragging = false;
+    this.nearestStar = 0;
+    this.gather = null;
+    this.settlePulse = 0;
+    this.idle = false;
+  }
+
   // Every frame: ease the moon toward its target, capped at a slow turn.
   update(dt) {
+    // Idle drift after goodnight: the moon turns on its own, barely.
+    if (this.idle) {
+      this.targetAngle = wrapAngle(this.targetAngle + CONFIG.idleDriftSpeed * dt);
+    }
     const diff = wrapAngle(this.targetAngle - this.angle);
     const maxStep = CONFIG.maxTurnSpeed * dt;
     // Ease toward the target (a fraction of the remaining turn each frame)
@@ -110,8 +150,35 @@ export class MoonPuzzle {
       }
     }
     this.nearestStar = bestIndex;
+    // The magnet: hands off the moon, near a waiting star, it is drawn in.
+    // Only while the player is not dragging, and only inside the magnet
+    // radius — the pull is a small fraction of the remaining angle each
+    // frame, so it guides without ever yanking.
+    if (!this.dragging && !this.complete) {
+      const starAngle = this.starAngles[this.nearestStar];
+      const d = Math.abs(wrapAngle(starAngle - this.angle));
+      if (d < CONFIG.magnetRadius && d > CONFIG.settleTolerance) {
+        const closeness = 1 - d / CONFIG.magnetRadius;
+        const pull = Math.min(1, CONFIG.magnetPull * closeness * dt);
+        this.targetAngle = wrapAngle(
+          this.targetAngle + wrapAngle(starAngle - this.targetAngle) * pull,
+        );
+      }
+    }
+    // The gather and the ring pulse run on their own clocks.
+    if (this.gather) {
+      this.gather.t += dt / CONFIG.gatherSeconds;
+      if (this.gather.t >= 1) this.gather = null;
+    }
+    if (this.settlePulse > 0) {
+      this.settlePulse = Math.max(0, this.settlePulse - dt / 1.2);
+    }
     // While dragging, a gentle live check: passing exactly over a star with
     // the moon barely moving still gathers it, so slow play is rewarded.
-    if (this.dragging && Math.abs(diff) < 0.01) this.trySettle();
+    // The gap is measured fresh here, after this frame's ease step.
+    if (this.dragging) {
+      const gap = Math.abs(wrapAngle(this.targetAngle - this.angle));
+      if (gap < 0.01) this.trySettle();
+    }
   }
 }

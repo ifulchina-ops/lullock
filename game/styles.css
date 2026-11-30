@@ -3,6 +3,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #101527;
 }
 
@@ -18,6 +19,12 @@ html, body {
 
 #game:active {
   cursor: grabbing;
+}
+
+/* Keyboard players can tab to the canvas: a soft gold ring shows where they are. */
+#game:focus-visible {
+  outline: 2px solid rgba(246, 217, 138, 0.7);
+  outline-offset: -2px;
 }
 
 /* Read aloud, never shown: the status line screen readers announce. */

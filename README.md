@@ -22,13 +22,24 @@ node serve.ts
 ```
 
 Drag sideways (or use the ← → keys, or the mouse wheel) to turn the moon
-slowly until its crescent rests on a sleep star. Each star that settles
-dims the room a step and quiets the hum. Once all three stars rest, the
-moon is whole and a breathing circle takes over: breathe in for five slow
-seconds, breathe out for six, four times — then goodnight.
+slowly until its crescent rests on a sleep star. Let go near a star and the
+moon is gently drawn the last little way in; the star gathers into the moon
+with a soft pulse, a dotted arc on the ring always shows which way the next
+star waits, and each star that settles dims the room a step and quiets the
+hum — the sky darkens while the stars themselves come out brighter, the way
+real stars do at night. Once all three stars rest, the moon is whole and a
+breathing circle takes over: breathe in for five slow seconds, breathe out
+for six, four times — four small dots above the moon fill as the breaths
+pass — then goodnight. Press R to play again; after goodnight the moon
+drifts on its own, barely moving.
 
 Sound is synthesized in the browser with the Web Audio API and starts only
-after your first gesture. Everything runs offline: no install, no network.
+after your first gesture. The chime on each settle is two soft notes, and
+the hum's low-pass filter follows the dim, getting woollier as the room
+darkens. Everything runs offline: no install, no network. Players who asked
+for reduced motion get still twinkles and pulses, and the canvas can be
+tabbed to from the keyboard — a soft gold ring shows where the focus is, and
+the hint line shortens itself on narrow screens so it never overflows.
 
 ## Screenshots
 
@@ -37,20 +48,21 @@ after your first gesture. Everything runs offline: no install, no network.
 - `screenshots/3-breath.jpg` — the closing breathing cue
 
 The game can pose itself for screenshots: open it with `?shot=start`,
-`?shot=play`, or `?shot=end` (see `shots.json`).
+`?shot=play`, or `?shot=end` (see `shots.json`). `main.ts` refuses to hand
+in an entry whose promised screenshots are missing — re-render first.
 
 ## Layout
 
 - `game/index.html` — the page; `game/styles.css` — the page chrome
-- `game/src/main.js` — the session: input, loop, phases
-- `game/src/config.js` — tuning: pace, dimming steps, breathing
-- `game/src/puzzle.js` — the rotating moon and the settling stars
+- `game/src/main.js` — the session: input, loop, phases, R restart
+- `game/src/config.js` — tuning: pace, dimming steps, breathing, magnet
+- `game/src/puzzle.js` — the rotating moon, the settling stars, the magnet
 - `game/src/dimmer.js` — the gradual dimming and quieting
-- `game/src/audio.js` — the soft pad hum and the settling chime
-- `game/src/breath.js` — the closing breathing cue
-- `game/src/render.js` — the canvas drawing
-- `main.ts` — the make.fun hand-in program (copies `game/` and
-  `screenshots/` to `/output`, writes `dossier.json`)
+- `game/src/audio.js` — the soft pad hum, the two-note settling chime
+- `game/src/breath.js` — the closing breathing cue, with progress dots
+- `game/src/render.js` — the canvas drawing: guide arc, gather, craters
+- `main.ts` — the make.fun hand-in program (checks screenshots, copies
+  `game/` and `screenshots/` to `/output`, writes `dossier.json`)
 - `vendor/makefun-game.ts` — make.fun's dossier library, unchanged
 
 ## License

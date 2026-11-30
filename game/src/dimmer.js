@@ -25,6 +25,23 @@ export class Dimmer {
     this.targetVolume = CONFIG.volumeLevels[CONFIG.volumeLevels.length - 1];
   }
 
+  // Back to the bright opening, for a replay. The hum's own level returns
+  // through main.js, which calls audio.setVolumeLevel after this reset.
+  reset() {
+    this.light = CONFIG.lightLevels[0];
+    this.targetLight = CONFIG.lightLevels[0];
+    this.volume = CONFIG.volumeLevels[0];
+    this.targetVolume = CONFIG.volumeLevels[0];
+  }
+
+  // How far the room has dimmed, 0 at the bright opening to 1 at its dimmest.
+  get progress() {
+    const top = CONFIG.lightLevels[0];
+    const bottom = CONFIG.lightLevels[CONFIG.lightLevels.length - 1];
+    if (top <= bottom) return 0;
+    return Math.min(1, Math.max(0, (top - this.light) / (top - bottom)));
+  }
+
   // Every frame: glide light and volume toward their targets.
   update(dt) {
     const step = 1 - Math.exp(-CONFIG.dimEase * dt);

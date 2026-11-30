@@ -4,8 +4,16 @@
 // drawn with canvas paths: no images, no fonts to load, nothing over the
 // network. The light level scales every colour, so the scene reads as one
 // room slowly dimming.
+//
+// Two things make the dimming read as night falling instead of a light being
+// switched off. The background stars get relatively brighter as the sky
+// darkens — the way real stars do — and the waiting sleep stars never drop
+// below half brightness, so they stay findable in the dark. A dotted guide
+// arc on the ring points from the crescent toward the nearest waiting star,
+// and the moon carries soft craters that turn with it, so the rotation
+// itself is always visible.
 
-import { PALETTE } from './config.js';
+import { CONFIG, PALETTE } from './config.js';
 
 // A fixed field of small background stars, scattered once and kept steady so
 // the sky feels like one place, not a flicker.
@@ -42,6 +50,9 @@ export class Renderer {
     this.width = 0;
     this.height = 0;
     this.skyStars = [];
+    // True when the player asked for reduced motion: twinkles and pulses
+    // go still instead of breathing.
+    this.reducedMotion = false;
     this.resize();
   }
 
@@ -56,7 +67,8 @@ export class Renderer {
     this.skyStars = makeSkyStars(90, this.width, this.height);
   }
 
-  // The whole scene, in order: sky, stars, ring, moon, breathing cue, words.
+  // The whole scene, in order: sky, stars, ring, guide arc, moon, pulse,
+  // breathing cue, words.
   draw(session, time) {
     const { ctx } = this;
     const { width, height } = this;
@@ -72,9 +84,12 @@ export class Renderer {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
 
-    // Background stars, twinkling almost imperceptibly.
+    // Background stars: as the sky darkens they get relatively brighter,
+    // the way real stars come out at night, instead of dimming with the room.
+    const starBoost = 1.15 - 0.55 * light;
+    const twinkleAmp = this.reducedMotion ? 0.02 : 0.2;
     for (const star of this.skyStars) {
-      const alpha = (0.25 + 0.2 * Math.sin(time * 0.4 + star.twinkle)) * light;
+      const alpha = (0.25 + twinkleAmp * Math.sin(time * 0.4 + star.twinkle)) * starBoost;
       ctx.globalAlpha = Math.max(0.05, alpha);
       ctx.fillStyle = '#e8e4d4';
       ctx.beginPath();
@@ -91,13 +106,43 @@ export class Renderer {
     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
     ctx.stroke();
 
+    // The guide arc: a dotted line on the ring from the crescent toward the
+    // nearest waiting star, so a first-time player always knows which way.
+    const puzzle = session.puzzle;
+    if (!puzzle.complete && !session.breath.active) {
+      const target = puzzle.starAngles[puzzle.nearestStar];
+      let diff = target - puzzle.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff <= -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) > CONFIG.settleTolerance) {
+        ctx.save();
+        ctx.strokeStyle = PALETTE.guide;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([2, 8]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, puzzle.angle, puzzle.angle + diff, diff < 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // The sleep stars: settled ones glow softly inside the moon's edge,
     // waiting ones sit on the ring, the nearest one breathing a hint.
-    const puzzle = session.puzzle;
     for (let i = 0; i < puzzle.starAngles.length; i++) {
       const angle = puzzle.starAngles[i];
       const x = cx + Math.cos(angle) * ringR;
       const y = cy + Math.sin(angle) * ringR;
+      // A star mid-gather travels from the ring into the moon.
+      if (puzzle.gather && puzzle.gather.index === i) {
+        const t = Math.min(1, puzzle.gather.t);
+        const eased = t * t * (3 - 2 * t);
+        const gx = cx + Math.cos(angle) * moonR * 0.62;
+        const gy = cy + Math.sin(angle) * moonR * 0.62;
+        const tx = x + (gx - x) * eased;
+        const ty = y + (gy - y) * eased;
+        this.drawStar(tx, ty, moonR * 0.11 * (1 - 0.25 * eased), PALETTE.star, (0.6 + 0.4 * eased) * Math.max(light, 0.55), false);
+        continue;
+      }
       if (puzzle.settled[i]) {
         // A gathered star becomes a small glow where the crescent was.
         const gx = cx + Math.cos(angle) * moonR * 0.62;
@@ -105,7 +150,7 @@ export class Renderer {
         const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, moonR * 0.22);
         glow.addColorStop(0, PALETTE.starSettled);
         glow.addColorStop(1, 'rgba(246, 217, 138, 0)');
-        ctx.globalAlpha = 0.9 * light;
+        ctx.globalAlpha = 0.9 * Math.max(light, 0.55);
         ctx.fillStyle = glow;
         ctx.beginPath();
         ctx.arc(gx, gy, moonR * 0.22, 0, Math.PI * 2);
@@ -114,12 +159,27 @@ export class Renderer {
         continue;
       }
       const near = i === puzzle.nearestStar && !puzzle.complete;
-      const pulse = near ? 0.75 + 0.25 * Math.sin(time * 1.2) : 0.8;
-      this.drawStar(x, y, moonR * 0.11, PALETTE.star, pulse * light, near);
+      const pulse = near ? (this.reducedMotion ? 0.85 : 0.75 + 0.25 * Math.sin(time * 1.2)) : 0.8;
+      // Waiting stars never drop below half brightness, so they stay
+      // findable once the room is dim.
+      this.drawStar(x, y, moonR * 0.11, PALETTE.star, pulse * Math.max(light, 0.55), near);
     }
 
     // The moon: a warm disc with a crescent gap cut where the puzzle turns.
     this.drawMoon(cx, cy, moonR, puzzle.angle, light);
+
+    // The settle pulse: a soft ring that blooms out from the moon's edge
+    // just after a star gathers.
+    if (puzzle.settlePulse > 0) {
+      ctx.save();
+      ctx.globalAlpha = puzzle.settlePulse * 0.25 * Math.max(0.15, light);
+      ctx.strokeStyle = PALETTE.star;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, moonR * (1 + (1 - puzzle.settlePulse) * 0.45), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // The breathing cue replaces the puzzle's words once the moon is whole.
     if (session.breath.active) {
@@ -190,6 +250,22 @@ export class Renderer {
     ctx.fillStyle = shade;
     moonPath();
     ctx.fill('evenodd');
+    // A few soft craters, turning with the moon so the rotation reads
+    // clearly even when the crescent sits off-screen. Clipped to the disc
+    // itself, so none of them ever lands in the crescent gap.
+    ctx.save();
+    moonPath();
+    ctx.clip('evenodd');
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = 'rgba(120, 100, 60, 0.10)';
+    const craters = [[-0.35, -0.25, 0.16], [0.3, 0.1, 0.12], [-0.05, 0.45, 0.1]];
+    for (const [ox, oy, orad] of craters) {
+      ctx.beginPath();
+      ctx.arc(ox * r, oy * r, orad * r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     ctx.restore();
   }
 
@@ -212,9 +288,44 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
 
-    // The cue's word sits under the moon, calm and unhurried.
+    // Four small dots above the moon: one fills per finished breath, so the
+    // player always knows how many slow breaths are left.
+    const dotY = cy - moonR * 1.55;
+    const dotGap = moonR * 0.16;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.2, light);
+    for (let i = 0; i < CONFIG.breaths; i++) {
+      const dx = cx + (i - (CONFIG.breaths - 1) / 2) * dotGap;
+      ctx.beginPath();
+      ctx.arc(dx, dotY, moonR * 0.035, 0, Math.PI * 2);
+      if (i < breath.breath) {
+        ctx.fillStyle = PALETTE.star;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = PALETTE.breathRing;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    // The count, small, above the dots.
+    ctx.globalAlpha = Math.max(0.18, light * 0.75);
+    ctx.fillStyle = PALETTE.textDim;
+    ctx.font = `300 ${Math.round(moonR * 0.11)}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      breath.done ? 'four slow breaths — rest now' : `breath ${Math.min(breath.breath + 1, CONFIG.breaths)} of ${CONFIG.breaths}`,
+      cx,
+      dotY - moonR * 0.22,
+    );
+    ctx.restore();
+
+    // The cue's word sits under the moon, calm and unhurried. It fades in
+    // with each phase instead of snapping between in and out.
     const word = breath.word;
-    const wordAlpha = breath.done ? breath.goodnight : Math.max(0.15, light);
+    const wordAlpha = breath.done
+      ? breath.goodnight
+      : Math.max(0.15, light) * Math.max(0.25, breath.wordAlpha);
     ctx.save();
     ctx.globalAlpha = wordAlpha;
     ctx.fillStyle = PALETTE.text;
@@ -226,6 +337,12 @@ export class Renderer {
       ctx.globalAlpha = breath.goodnight * 0.85;
       ctx.font = `300 ${Math.round(moonR * 0.15)}px Georgia, serif`;
       ctx.fillText('the moon is whole — rest now', cx, cy + moonR * 2.15);
+    }
+    if (breath.done && breath.goodnight > 0.5) {
+      ctx.globalAlpha = breath.goodnight * 0.6;
+      ctx.font = `300 ${Math.round(moonR * 0.12)}px Georgia, serif`;
+      ctx.fillStyle = PALETTE.textDim;
+      ctx.fillText('press R to play again', cx, cy + moonR * 2.45);
     }
     ctx.restore();
   }
@@ -241,12 +358,20 @@ export class Renderer {
     ctx.fillStyle = PALETTE.text;
     ctx.font = `300 ${Math.round(Math.min(width, height) * 0.038)}px Georgia, serif`;
     ctx.fillText('Lullock', cx, height * 0.09);
-    // The hint: one line, changing as the session goes.
+    // The hint: one line, changing as the session goes — and always naming
+    // which way the next star waits, so nobody has to guess. Narrow screens
+    // get the short version so the line never overflows the canvas.
     const puzzle = session.puzzle;
-    let hint = 'turn the moon slowly — drag, or use ← →';
-    if (puzzle.settledCount === 1) hint = 'one star rests — two more sleep on the ring';
-    if (puzzle.settledCount === 2) hint = 'two stars rest — one more, gently';
+    const narrow = width < 560;
+    let hint = narrow ? 'drag, or use ← →' : 'turn the moon slowly — drag, or use ← →';
+    if (puzzle.settledCount === 1) hint = narrow ? 'one star rests' : 'one star rests — two more sleep on the ring';
+    if (puzzle.settledCount === 2) hint = narrow ? 'two stars rest' : 'two stars rest — one more, gently';
     if (puzzle.complete) hint = 'the moon is whole';
+    if (!puzzle.complete) {
+      const dir = puzzle.directionToNearest();
+      if (dir > 0) hint += ' · a star waits clockwise';
+      else if (dir < 0) hint += ' · a star waits anticlockwise';
+    }
     ctx.globalAlpha = Math.max(0.18, light * 0.75);
     ctx.fillStyle = PALETTE.textDim;
     ctx.font = `300 ${Math.round(Math.min(width, height) * 0.026)}px Georgia, serif`;
